@@ -45,6 +45,7 @@ Options:
   -h, --help         Show this help message
   -p, --print-command
                      Print the resolved command instead of running it
+  --list             List all available scripts, grouped by package
   --init-config      Create .bun-scripts/setting.toml
   --global           With --init-config, create ~/.bun-scripts/setting.toml
 
@@ -69,11 +70,13 @@ function parseCliArgs(argv: string[]): {
   global: boolean;
   help: boolean;
   initConfig: boolean;
+  list: boolean;
   printCommand: boolean;
 } {
   let global = false;
   let help = false;
   let initConfig = false;
+  let list = false;
   let printCommand = false;
   let queryStart = 0;
 
@@ -88,6 +91,10 @@ function parseCliArgs(argv: string[]): {
       printCommand = true;
       continue;
     }
+    if (arg === "--list") {
+      list = true;
+      continue;
+    }
     if (arg === "--init-config") {
       initConfig = true;
       continue;
@@ -100,7 +107,7 @@ function parseCliArgs(argv: string[]): {
     break;
   }
 
-  return { args: argv.slice(queryStart), global, help, initConfig, printCommand };
+  return { args: argv.slice(queryStart), global, help, initConfig, list, printCommand };
 }
 
 function quoteShellArg(arg: string): string {
@@ -124,6 +131,41 @@ function printScriptCommand(
 
   deps.io.log(formatCommand(pm, buildRunArgs(pm, target.filter, target.script, extra)));
   return 0;
+}
+
+function printScriptList(scriptsMap: Map<string, ScriptEntry>, deps: CliDeps): void {
+  const groups = new Map<string, string[]>();
+  const flat: string[] = [];
+
+  for (const key of scriptsMap.keys()) {
+    const slashIndex = key.indexOf("/");
+    if (slashIndex === -1) {
+      flat.push(key);
+      continue;
+    }
+    const group = key.slice(0, slashIndex);
+    const script = key.slice(slashIndex + 1);
+    const scripts = groups.get(group) ?? [];
+    scripts.push(script);
+    groups.set(group, scripts);
+  }
+
+  // collectScripts() guarantees keys are either all prefixed (monorepo) or all bare (single package)
+  if (groups.size === 0) {
+    for (const key of flat.sort()) deps.io.log(key);
+    return;
+  }
+
+  const groupNames = [...groups.keys()].sort((a, b) =>
+    a === "root" ? -1 : b === "root" ? 1 : a.localeCompare(b),
+  );
+
+  const lines = groupNames.flatMap((group, i) => [
+    ...(i > 0 ? [""] : []),
+    `${group}:`,
+    ...(groups.get(group) ?? []).sort().map((script) => `  ${script}`),
+  ]);
+  deps.io.log(lines.join("\n"));
 }
 
 export async function runCli(
@@ -150,6 +192,15 @@ export async function runCli(
         return 1;
       }
       deps.config.init(parsed.global);
+      return 0;
+    }
+
+    if (parsed.list) {
+      if (parsed.printCommand || parsed.args.length > 0) {
+        deps.io.error("Usage: r --list");
+        return 1;
+      }
+      printScriptList(deps.workspace.collectScripts(), deps);
       return 0;
     }
 
