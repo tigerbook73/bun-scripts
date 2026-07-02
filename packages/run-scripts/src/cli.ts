@@ -15,6 +15,13 @@ export interface CliDeps {
   io: { log: (msg: string) => void; error: (msg: string) => void };
 }
 
+export interface CliOptions {
+  /** Command name used in usage/help text. Defaults to "r". */
+  commandName?: string;
+  /** Forces scope to a single package, bypassing --package-name parsing. Used by the `rr` entry point. */
+  packageName?: string;
+}
+
 const defaultDeps: CliDeps = {
   workspace: new WorkspaceService(),
   config: new ConfigService(),
@@ -23,19 +30,56 @@ const defaultDeps: CliDeps = {
   io: { log: console.log, error: console.error },
 };
 
-export function printHelp(log: (message: string) => void = console.log): void {
+export function printHelp(
+  log: (message: string) => void = console.log,
+  options: CliOptions = {},
+): void {
+  const cmd = options.commandName ?? "r";
+
+  if (options.packageName !== undefined) {
+    log(`\
+Usage: ${cmd} [options...] [query] [[--] ...args]
+
+Fuzzy script picker scoped to the "${options.packageName}" package only.
+Equivalent to: r --package-name ${options.packageName}
+
+Examples:
+  ${cmd}                  Open picker with this package's scripts
+  ${cmd} build            Run the script matching "build" (direct if unique)
+  ${cmd} build -- --watch Pass extra args through to the matched script
+  ${cmd} -p build
+                     Print the resolved command instead of running it
+  ${cmd} tsc              If no script matches, forwards to the package manager
+
+Options:
+  -h, --help         Show this help message
+  -p, --print-command
+                     Print the resolved command instead of running it
+  --list             List this package's scripts
+  --init-config      Create .bun-scripts/setting.toml
+  --global           With --init-config, create ~/.bun-scripts/setting.toml
+
+Picker:
+  Uses fzf if available, otherwise falls back to built-in node picker
+  Configure via: r --init-config [--global], then edit setting.toml
+`);
+    return;
+  }
+
   log(`\
-Usage: r [options...] [query] [[--] ...args]
+Usage: ${cmd} [options...] [query] [[--] ...args]
 
 Fuzzy script picker for npm/pnpm/yarn/bun workspaces.
 
 Examples:
-  r                  Open picker with all available scripts
-  r build            Run the script matching "build" (direct if unique)
-  r build -- --watch Pass extra args through to the matched script
-  r -p build
+  ${cmd}                  Open picker with all available scripts
+  ${cmd} build            Run the script matching "build" (direct if unique)
+  ${cmd} build -- --watch Pass extra args through to the matched script
+  ${cmd} -p build
                      Print the resolved command instead of running it
-  r tsc              If no script matches, forwards to the package manager
+  ${cmd} --package-name api build
+                     Scope the picker/query to the "api" package only
+  ${cmd} tsc              If no script matches, forwards to the package manager
 
 Script naming in monorepos:
   api/build          Script "build" in workspace package "api"
@@ -46,6 +90,8 @@ Options:
   -p, --print-command
                      Print the resolved command instead of running it
   --list             List all available scripts, grouped by package
+  --package-name <name>
+                     Scope to a single package ("root" or a workspace package name)
   --init-config      Create .bun-scripts/setting.toml
   --global           With --init-config, create ~/.bun-scripts/setting.toml
 
@@ -65,18 +111,23 @@ function forwardToPackageManager(
   return deps.runner.spawnPackage(pm, args);
 }
 
-function parseCliArgs(argv: string[]): {
+function parseCliArgs(
+  argv: string[],
+  commandName = "r",
+): {
   args: string[];
   global: boolean;
   help: boolean;
   initConfig: boolean;
   list: boolean;
+  packageName: string | null;
   printCommand: boolean;
 } {
   let global = false;
   let help = false;
   let initConfig = false;
   let list = false;
+  let packageName: string | null = null;
   let printCommand = false;
   let queryStart = 0;
 
@@ -95,6 +146,15 @@ function parseCliArgs(argv: string[]): {
       list = true;
       continue;
     }
+    if (arg === "--package-name") {
+      const value = argv[queryStart + 1];
+      if (value === undefined) {
+        throw new CliExitError(`Usage: ${commandName} --package-name <name> ...`, 1);
+      }
+      packageName = value;
+      queryStart += 1;
+      continue;
+    }
     if (arg === "--init-config") {
       initConfig = true;
       continue;
@@ -107,7 +167,15 @@ function parseCliArgs(argv: string[]): {
     break;
   }
 
-  return { args: argv.slice(queryStart), global, help, initConfig, list, printCommand };
+  return {
+    args: argv.slice(queryStart),
+    global,
+    help,
+    initConfig,
+    list,
+    packageName,
+    printCommand,
+  };
 }
 
 function quoteShellArg(arg: string): string {
@@ -168,27 +236,46 @@ function printScriptList(scriptsMap: Map<string, ScriptEntry>, deps: CliDeps): v
   deps.io.log(lines.join("\n"));
 }
 
+function scopeToPackage(
+  scriptsMap: Map<string, ScriptEntry>,
+  packageName: string,
+): Map<string, ScriptEntry> {
+  const scoped = new Map<string, ScriptEntry>();
+  for (const [key, entry] of scriptsMap) {
+    const slashIndex = key.indexOf("/");
+    const group = slashIndex === -1 ? "root" : key.slice(0, slashIndex);
+    if (group === packageName) scoped.set(entry.script, entry);
+  }
+  if (scoped.size === 0) {
+    throw new CliExitError(`No scripts found for package: ${packageName}`, 1);
+  }
+  return scoped;
+}
+
 export async function runCli(
   argv: string[] = process.argv.slice(2),
   deps: CliDeps = defaultDeps,
+  options: CliOptions = {},
 ): Promise<number> {
+  const cmd = options.commandName ?? "r";
   try {
     const rawArgv = argv;
-    const parsed = parseCliArgs(argv);
+    const parsed = parseCliArgs(argv, cmd);
     argv = parsed.args;
+    const packageName = options.packageName ?? parsed.packageName;
 
     if (parsed.help) {
       if (rawArgv.length !== 1) {
-        deps.io.error("Usage: r --help");
+        deps.io.error(`Usage: ${cmd} --help`);
         return 1;
       }
-      printHelp(deps.io.log);
+      printHelp(deps.io.log, options);
       return 0;
     }
 
     if (parsed.initConfig) {
       if (parsed.printCommand || parsed.args.length > 0) {
-        deps.io.error("Usage: r --init-config [--global]");
+        deps.io.error(`Usage: ${cmd} --init-config [--global]`);
         return 1;
       }
       deps.config.init(parsed.global);
@@ -197,15 +284,18 @@ export async function runCli(
 
     if (parsed.list) {
       if (parsed.printCommand || parsed.args.length > 0) {
-        deps.io.error("Usage: r --list");
+        deps.io.error(`Usage: ${cmd} --list`);
         return 1;
       }
-      printScriptList(deps.workspace.collectScripts(), deps);
+      const scriptsMap = packageName
+        ? scopeToPackage(deps.workspace.collectScripts(), packageName)
+        : deps.workspace.collectScripts();
+      printScriptList(scriptsMap, deps);
       return 0;
     }
 
     if (parsed.global) {
-      deps.io.error("Usage: r --init-config [--global]");
+      deps.io.error(`Usage: ${cmd} --init-config [--global]`);
       return 1;
     }
 
@@ -215,7 +305,9 @@ export async function runCli(
     const query = argv[0] ?? "";
     const extra = argv.slice(1);
 
-    const scriptsMap = deps.workspace.collectScripts();
+    const scriptsMap = packageName
+      ? scopeToPackage(deps.workspace.collectScripts(), packageName)
+      : deps.workspace.collectScripts();
     const list = Array.from(scriptsMap.keys());
     const candidates = query ? list.filter((k) => fuzzyMatch(k, query)) : list;
 
