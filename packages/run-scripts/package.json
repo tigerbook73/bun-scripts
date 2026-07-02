@@ -29,11 +29,13 @@
     "bun"
   ],
   "bin": {
-    "r": "src/index.ts"
+    "r": "src/index.ts",
+    "rr": "src/index-rr.ts"
   },
   "publishConfig": {
     "bin": {
-      "r": "dist/index.js"
+      "r": "dist/index.js",
+      "rr": "dist/index-rr.js"
     },
     "engines": {
       "node": ">=22.0.0"
@@ -47,7 +49,7 @@
     "assets"
   ],
   "scripts": {
-    "build": "bun build src/index.ts --outfile dist/index.js --target node --minify && sed -i '1s|.*|#!/usr/bin/env node|' dist/index.js && chmod +x dist/index.js",
+    "build": "bun build src/index.ts --outfile dist/index.js --target node --minify && sed -i '1s|.*|#!/usr/bin/env node|' dist/index.js && chmod +x dist/index.js && bun build src/index-rr.ts --outfile dist/index-rr.js --target node --minify && sed -i '1s|.*|#!/usr/bin/env node|' dist/index-rr.js && chmod +x dist/index-rr.js",
     "prepack": "bun run build",
     "test": "bun test",
     "lint": "eslint src --fix",

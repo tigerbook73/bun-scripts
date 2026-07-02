@@ -51,12 +51,13 @@ r api/dev  # run the "dev" script in the "api" workspace package
 ## Usage
 
 ```bash
-r                 # open picker with all scripts
-r <query>         # filter scripts; run directly if exactly one match
-r <query> <args>  # pass extra args through to the matched script
-r -p <query>      # print the resolved command instead of running it
-r --list          # list all available scripts, grouped by package
-r --help          # show help
+r                                # open picker with all scripts
+r <query>                        # filter scripts; run directly if exactly one match
+r <query> <args>                 # pass extra args through to the matched script
+r -p <query>                     # print the resolved command instead of running it
+r --list                         # list all available scripts, grouped by package
+r --package-name <name> <query>  # scope the picker/query to a single package ("root" or a workspace package name)
+r --help                         # show help
 ```
 
 Before executing, `r` always prints the full command it will run:
@@ -101,6 +102,26 @@ web:
 In a single-package repo, `--list` prints a flat list without any prefix.
 
 <img src="./assets/fzf-snapshot.png" width="600" alt="fzf picker with command preview" />
+
+### Scoping to a single package
+
+Use `--package-name <name>` to limit the picker/query/`--list` to one package — either `root` or a workspace package's short name:
+
+```bash
+r --package-name api          # open picker with only "api" scripts
+r --package-name api build    # run "build" in the "api" package directly
+r --package-name root --list  # list only the root package.json scripts
+```
+
+### `rr` — root scripts only
+
+`rr` is a shortcut for `r --package-name root`, installed as its own command for running root-level scripts without typing the `root/` prefix or `--package-name root`:
+
+```bash
+rr          # open picker with root scripts only
+rr build    # run the root "build" script directly
+rr --list   # list root scripts only
+```
 
 ## Fallback behavior
 

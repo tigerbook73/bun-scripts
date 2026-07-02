@@ -1,6 +1,6 @@
 /**
  * @test-file   cli
- * @description Unit tests for runCli: command printing, unmatched query forwarding, fuzzy auto-select, picker cancellation, script listing
+ * @description Unit tests for runCli: command printing, unmatched query forwarding, fuzzy auto-select, picker cancellation, script listing, package scoping via --package-name and the rr commandName option
  * @ai-generated
  * @reviewed-by (!HUMAN EDIT ONLY):
  */
@@ -66,6 +66,12 @@ function createDeps(overrides: Partial<CliDeps> = {}): CliDeps {
  *   - [PASS] lists scripts grouped by package when workspace has multiple packages
  *   - [PASS] lists scripts flat without prefix when repo is single-package
  *   - [PASS] rejects extra arguments after --list
+ *   - [PASS] scopes execution to a single package when --package-name is given
+ *   - [PASS] scopes --list output to a single package when --package-name is given
+ *   - [PASS] treats --package-name root as unscoped when repo is single-package
+ *   - [PASS] rejects an unknown --package-name with no matching scripts
+ *   - [PASS] rejects --package-name given without a value
+ *   - [PASS] shows commandName-specific help when invoked with the rr options
  */
 describe("runCli", () => {
   test("prints the resolved script command without executing it", async () => {
@@ -386,5 +392,114 @@ describe("runCli", () => {
 
     expect(code).toBe(1);
     expect(errors).toEqual(["Usage: r --list"]);
+  });
+
+  test("scopes execution to a single package when --package-name is given", async () => {
+    const executed: string[] = [];
+    const deps = createDeps({
+      workspace: {
+        detectPm: () => "pnpm",
+        collectScripts: () =>
+          new Map([
+            ["root/lint", { filter: null, script: "lint" }],
+            ["api/build", { filter: "@scope/api", script: "build" }],
+            ["web/build", { filter: "@scope/web", script: "build" }],
+          ]),
+      },
+      runner: {
+        execute: (_pm, _scriptsMap, selected, extra) => {
+          executed.push(selected, ...extra);
+          return 0;
+        },
+        spawnPackage: () => 7,
+      },
+    });
+
+    const code = await runCli(["--package-name", "api", "build"], deps);
+
+    expect(code).toBe(0);
+    expect(executed).toEqual(["build"]);
+  });
+
+  test("scopes --list output to a single package when --package-name is given", async () => {
+    const logs: string[] = [];
+    const deps = createDeps({
+      workspace: {
+        detectPm: () => "pnpm",
+        collectScripts: () =>
+          new Map([
+            ["root/lint", { filter: null, script: "lint" }],
+            ["api/build", { filter: "@scope/api", script: "build" }],
+            ["api/dev", { filter: "@scope/api", script: "dev" }],
+          ]),
+      },
+      io: { log: (msg) => logs.push(msg), error: () => {} },
+    });
+
+    const code = await runCli(["--package-name", "api", "--list"], deps);
+
+    expect(code).toBe(0);
+    expect(logs).toEqual(["build", "dev"]);
+  });
+
+  test("treats --package-name root as unscoped when repo is single-package", async () => {
+    const logs: string[] = [];
+    const deps = createDeps({
+      workspace: {
+        detectPm: () => "pnpm",
+        collectScripts: () =>
+          new Map([
+            ["lint", { filter: null, script: "lint" }],
+            ["build", { filter: null, script: "build" }],
+          ]),
+      },
+      io: { log: (msg) => logs.push(msg), error: () => {} },
+    });
+
+    const code = await runCli(["--package-name", "root", "--list"], deps);
+
+    expect(code).toBe(0);
+    expect(logs).toEqual(["build", "lint"]);
+  });
+
+  test("rejects an unknown --package-name with no matching scripts", async () => {
+    const errors: string[] = [];
+    const deps = createDeps({
+      workspace: {
+        detectPm: () => "pnpm",
+        collectScripts: () => new Map([["api/build", { filter: "@scope/api", script: "build" }]]),
+      },
+      io: { log: () => {}, error: (msg) => errors.push(msg) },
+    });
+
+    const code = await runCli(["--package-name", "missing", "--list"], deps);
+
+    expect(code).toBe(1);
+    expect(errors).toEqual(["No scripts found for package: missing"]);
+  });
+
+  test("rejects --package-name given without a value", async () => {
+    const errors: string[] = [];
+    const deps = createDeps({
+      io: { log: () => {}, error: (msg) => errors.push(msg) },
+    });
+
+    const code = await runCli(["--package-name"], deps);
+
+    expect(code).toBe(1);
+    expect(errors).toEqual(["Usage: r --package-name <name> ..."]);
+  });
+
+  test("shows commandName-specific help when invoked with the rr options", async () => {
+    const logs: string[] = [];
+    const deps = createDeps({
+      io: { log: (msg) => logs.push(msg), error: () => {} },
+    });
+
+    const code = await runCli(["-h"], deps, { commandName: "rr", packageName: "root" });
+
+    expect(code).toBe(0);
+    expect(logs[0]).toContain("Usage: rr [options...] [query] [[--] ...args]");
+    expect(logs[0]).not.toContain("--package-name <name>");
   });
 });
