@@ -1,5 +1,12 @@
 # @tigerbook/run-scripts
 
+## 0.5.0
+
+### Minor Changes
+
+- d853fdf: Add `--package-name <name>` to scope the picker, query, and `--list` to a single package (`root` or a workspace package name). Add `rr` as a shortcut for `r --package-name root`.
+- f883b89: Add `--list` to print all available scripts without opening the picker. In a monorepo, scripts are grouped by package (with `root` shown first); in a single-package repo, scripts are printed flat without a prefix.
+
 ## 0.4.1
 
 ### Patch Changes
