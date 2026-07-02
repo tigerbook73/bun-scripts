@@ -55,6 +55,7 @@ r                 # open picker with all scripts
 r <query>         # filter scripts; run directly if exactly one match
 r <query> <args>  # pass extra args through to the matched script
 r -p <query>      # print the resolved command instead of running it
+r --list          # list all available scripts, grouped by package
 r --help          # show help
 ```
 
@@ -81,6 +82,23 @@ root/lint       → "lint" script at the repo root
 ```
 
 In a single-package repo, scripts are listed without a prefix.
+
+Use `--list` to print all available scripts without opening the picker, grouped by package:
+
+```
+$ r --list
+root:
+  lint
+
+api:
+  build
+  dev
+
+web:
+  dev
+```
+
+In a single-package repo, `--list` prints a flat list without any prefix.
 
 <img src="./assets/fzf-snapshot.png" width="600" alt="fzf picker with command preview" />
 

@@ -1,6 +1,6 @@
 /**
  * @test-file   cli
- * @description Unit tests for runCli: command printing, unmatched query forwarding, fuzzy auto-select, picker cancellation
+ * @description Unit tests for runCli: command printing, unmatched query forwarding, fuzzy auto-select, picker cancellation, script listing
  * @ai-generated
  * @reviewed-by (!HUMAN EDIT ONLY):
  */
@@ -63,6 +63,9 @@ function createDeps(overrides: Partial<CliDeps> = {}): CliDeps {
  *   - [PASS] forwards unmatched queries to the package manager
  *   - [PASS] executes the only fuzzy match without opening the picker
  *   - [PASS] returns zero when the picker is cancelled
+ *   - [PASS] lists scripts grouped by package when workspace has multiple packages
+ *   - [PASS] lists scripts flat without prefix when repo is single-package
+ *   - [PASS] rejects extra arguments after --list
  */
 describe("runCli", () => {
   test("prints the resolved script command without executing it", async () => {
@@ -329,5 +332,59 @@ describe("runCli", () => {
     });
 
     expect(await runCli([], deps)).toBe(0);
+  });
+
+  test("lists scripts grouped by package when workspace has multiple packages", async () => {
+    const logs: string[] = [];
+    const deps = createDeps({
+      workspace: {
+        detectPm: () => "pnpm",
+        collectScripts: () =>
+          new Map([
+            ["root/lint", { filter: null, script: "lint" }],
+            ["api/dev", { filter: "@scope/api", script: "dev" }],
+            ["api/build", { filter: "@scope/api", script: "build" }],
+            ["web/dev", { filter: "@scope/web", script: "dev" }],
+          ]),
+      },
+      io: { log: (msg) => logs.push(msg), error: () => {} },
+    });
+
+    const code = await runCli(["--list"], deps);
+
+    expect(code).toBe(0);
+    expect(logs).toEqual(["root:\n  lint\n\napi:\n  build\n  dev\n\nweb:\n  dev"]);
+  });
+
+  test("lists scripts flat without prefix when repo is single-package", async () => {
+    const logs: string[] = [];
+    const deps = createDeps({
+      workspace: {
+        detectPm: () => "pnpm",
+        collectScripts: () =>
+          new Map([
+            ["lint", { filter: null, script: "lint" }],
+            ["build", { filter: null, script: "build" }],
+          ]),
+      },
+      io: { log: (msg) => logs.push(msg), error: () => {} },
+    });
+
+    const code = await runCli(["--list"], deps);
+
+    expect(code).toBe(0);
+    expect(logs).toEqual(["build", "lint"]);
+  });
+
+  test("rejects extra arguments after --list", async () => {
+    const errors: string[] = [];
+    const deps = createDeps({
+      io: { log: () => {}, error: (msg) => errors.push(msg) },
+    });
+
+    const code = await runCli(["--list", "foo"], deps);
+
+    expect(code).toBe(1);
+    expect(errors).toEqual(["Usage: r --list"]);
   });
 });
