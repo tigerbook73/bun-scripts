@@ -32,6 +32,8 @@ function scaffold(dir: string, files: Record<string, string>): void {
  *   - [PASS] detects npm from package-lock.json when package-lock.json exists
  *   - [PASS] defaults to npm when no lock file found
  *   - [PASS] pnpm takes priority over yarn when both present
+ *   - [PASS] detects pnpm from an ancestor directory when run from a workspace subpackage
+ *   - [PASS] ignores a lock file in an ancestor directory that has no package.json
  */
 describe("WorkspaceService.detectPm", () => {
   let tmpDir: string;
@@ -48,26 +50,31 @@ describe("WorkspaceService.detectPm", () => {
   });
 
   test("detects pnpm from pnpm-lock.yaml when pnpm-lock.yaml exists", () => {
+    writeFileSync("package.json", "{}");
     writeFileSync("pnpm-lock.yaml", "");
     expect(new WorkspaceService().detectPm()).toBe("pnpm");
   });
 
   test("detects bun from bun.lock when bun.lock exists", () => {
+    writeFileSync("package.json", "{}");
     writeFileSync("bun.lock", "");
     expect(new WorkspaceService().detectPm()).toBe("bun");
   });
 
   test("detects bun from bun.lockb when bun.lockb exists", () => {
+    writeFileSync("package.json", "{}");
     writeFileSync("bun.lockb", "");
     expect(new WorkspaceService().detectPm()).toBe("bun");
   });
 
   test("detects yarn from yarn.lock when yarn.lock exists", () => {
+    writeFileSync("package.json", "{}");
     writeFileSync("yarn.lock", "");
     expect(new WorkspaceService().detectPm()).toBe("yarn");
   });
 
   test("detects npm from package-lock.json when package-lock.json exists", () => {
+    writeFileSync("package.json", "{}");
     writeFileSync("package-lock.json", "{}");
     expect(new WorkspaceService().detectPm()).toBe("npm");
   });
@@ -77,9 +84,25 @@ describe("WorkspaceService.detectPm", () => {
   });
 
   test("pnpm takes priority over yarn when both present", () => {
+    writeFileSync("package.json", "{}");
     writeFileSync("pnpm-lock.yaml", "");
     writeFileSync("yarn.lock", "");
     expect(new WorkspaceService().detectPm()).toBe("pnpm");
+  });
+
+  test("detects pnpm from an ancestor directory when run from a workspace subpackage", () => {
+    writeFileSync("package.json", "{}");
+    writeFileSync("pnpm-lock.yaml", "");
+    scaffold(tmpDir, { "packages/foo/package.json": "{}" });
+    process.chdir(join(tmpDir, "packages", "foo"));
+    expect(new WorkspaceService().detectPm()).toBe("pnpm");
+  });
+
+  test("ignores a lock file in an ancestor directory that has no package.json", () => {
+    writeFileSync("pnpm-lock.yaml", "");
+    mkdirSync(join(tmpDir, "packages", "foo"), { recursive: true });
+    process.chdir(join(tmpDir, "packages", "foo"));
+    expect(new WorkspaceService().detectPm()).toBe("npm");
   });
 });
 
