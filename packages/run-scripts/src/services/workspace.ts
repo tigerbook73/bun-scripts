@@ -3,6 +3,7 @@ import {
   readFileSync as _readFileSync,
   globSync as _globSync,
 } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { parsePnpmWorkspace } from "../lib/fuzzy";
 import { CliExitError } from "../errors";
 
@@ -35,11 +36,24 @@ export class WorkspaceService implements IWorkspaceService {
 
   detectPm(): PackageManager {
     const { existsSync } = this.deps;
-    if (existsSync("pnpm-lock.yaml")) return "pnpm";
-    if (existsSync("bun.lock") || existsSync("bun.lockb")) return "bun";
-    if (existsSync("yarn.lock")) return "yarn";
-    if (existsSync("package-lock.json")) return "npm";
-    return "npm";
+
+    // Lock files live at the monorepo root, not in each workspace package, so
+    // walk up from cwd until one is found (mirrors how pnpm/yarn/npm themselves
+    // resolve the workspace root). Require package.json alongside the lock file
+    // so a stray lock file in an unrelated ancestor directory can't match.
+    let dir = resolve(process.cwd());
+    for (;;) {
+      if (existsSync(join(dir, "package.json"))) {
+        if (existsSync(join(dir, "pnpm-lock.yaml"))) return "pnpm";
+        if (existsSync(join(dir, "bun.lock")) || existsSync(join(dir, "bun.lockb"))) return "bun";
+        if (existsSync(join(dir, "yarn.lock"))) return "yarn";
+        if (existsSync(join(dir, "package-lock.json"))) return "npm";
+      }
+
+      const parent = dirname(dir);
+      if (parent === dir) return "npm";
+      dir = parent;
+    }
   }
 
   collectScripts(): Map<string, ScriptEntry> {
